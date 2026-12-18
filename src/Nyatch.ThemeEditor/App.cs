@@ -214,21 +214,17 @@ public static class ThemeEditor
             {
                 Check(zip.Entries.All(e => !e.FullName.Contains("originals")) && zip.Entries.Any(e => e.Name == "thinking.gif"), "the theme has the cropped picture, not the uncut one");
             }
-            var installed = new CharacterPacks(Path.Combine(root, "installed"), root).InstallFile(file2);
+            var installed = new CharacterPacks(Path.Combine(root, "installed")).InstallFile(file2);
             Check(installed.Name == "Miku test" && installed.AccentColour == "#39C5BB", "it installs as Nyatch installs it");
             if (File.Exists(consolas))
             {
-                var place = new CharacterPacks(Path.Combine(root, "installed"), root);
+                var place = new CharacterPacks(Path.Combine(root, "installed"));
                 Check(installed.Font == "Consolas" && place.FontOf(installed.Id) is { } fontThere && File.ReadAllBytes(fontThere).SequenceEqual(File.ReadAllBytes(consolas)), "its font installs with it");
             }
             using (var zip = System.IO.Compression.ZipFile.OpenRead(file2))
             {
                 Check(zip.Entries.All(e => e.Name != "LICENSE.txt"), "no licence goes into a theme");
             }
-
-            var home = Path.Combine(root, "home");
-            pack.MakeInto(home);
-            Check(File.Exists(Path.Combine(home, "index.json")) && File.Exists(Path.Combine(home, "packs", "miku.nyatch")), "it is added to a theme list");
 
             var broken = Path.Combine(root, "broken");
             Directory.CreateDirectory(broken);

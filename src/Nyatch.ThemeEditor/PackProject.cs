@@ -14,8 +14,8 @@ internal sealed record Finding(bool Problem, string Text, string? Slot = null);
 
 /// <summary>
 /// A pack being made: a folder with pack.json, the cover (preview.png or .gif), a font if it has one (font.ttf or font.otf), and a
-/// picture for each slot it fills, named for the slot (time-morning.gif). The same folder MakePack
-/// and Nyatch's tools read.
+/// picture for each slot it fills, named for the slot (time-morning.gif). Made into a .nyatch file by
+/// <see cref="CharacterPacks.Make"/>.
 /// </summary>
 internal sealed class PackProject
 {
@@ -78,7 +78,7 @@ internal sealed class PackProject
     public void Save()
     {
         // (Themes have no licence: one from an older theme is left out.)
-        var manifest = Manifest with { Pictures = 0, Covers = null, Size = 0, Sha256 = "", File = "", Preview = "", Licence = "" };
+        var manifest = Manifest with { Pictures = 0, Covers = null, Licence = "" };
         // Only what the maker wrote: the fields the making fills in (and any left empty) are left out.
         var json = JsonSerializer.SerializeToNode(manifest, Json)!.AsObject();
         foreach (var empty in json.Where(p => p.Value?.GetValueKind() == JsonValueKind.String && p.Value.GetValue<string>().Length == 0).Select(p => p.Key).ToList()) json.Remove(empty);
@@ -425,32 +425,10 @@ internal sealed class PackProject
 
     // ---------- Making it ----------
 
-    /// <summary>Make the pack into a pack list's home (&lt;id&gt;\&lt;id&gt;.nyatch, &lt;id&gt;\preview.png, index.json): the nyatch-themes branch, or any folder.</summary>
-    public CharacterPack MakeInto(string home)
-    {
-        Save();
-        return CharacterPacks.Make(Folder, home);
-    }
-
-    /// <summary>Make the .nyatch file alone, to a path.</summary>
+    /// <summary>Make the theme's .nyatch file, to a path: the file that is installed, or shared.</summary>
     public CharacterPack MakeFile(string target)
     {
-        var home = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nyatch-packer-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            var made = MakeInto(home);
-            File.Copy(System.IO.Path.Combine(home, made.File.Replace('/', System.IO.Path.DirectorySeparatorChar)), target, overwrite: true);
-            return made;
-        }
-        finally
-        {
-            try
-            {
-                Directory.Delete(home, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
-        }
+        Save();
+        return CharacterPacks.Make(Folder, target);
     }
 }

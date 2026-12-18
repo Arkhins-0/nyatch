@@ -116,7 +116,6 @@ internal sealed partial class SettingsWindow
         ["Deck.PingHost"] = "\uE701",
         ["Explorer.Enabled"] = "\uEC50",
         ["Characters.Enabled"] = "\uE76E",
-        ["Characters.AutoUpdate"] = "\uE895",
         ["Characters.UseAccent"] = "\uE790",
         ["Themes.AccentBloom"] = "\uE706",
         ["Appearance.ShapeStyle"] = "\uE7A8",

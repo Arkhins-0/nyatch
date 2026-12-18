@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -11,18 +10,14 @@ using Nyatch.Core;
 
 namespace Nyatch.App;
 
-// The Characters page: the switch, and the packs. Packs on this PC can be used or deleted; packs in the
-// list (fetched while the page is open) show their cover and details and are downloaded on a click. A
-// .nyatch file can also be installed from disk.
+// The Theme page: the switch, and the themes on this PC, which can be used or deleted. A theme comes
+// from a .nyatch file (installed from disk, or opened from the browser's downloads) or from the theme
+// editor; nothing is fetched from the internet.
 internal sealed partial class SettingsWindow
 {
     private readonly CharacterPacks _packs = new();
-    private IReadOnlyList<CharacterPack>? _packList;      // the packs to download, once fetched
-    private bool _packListAsked, _packListFailed;
     private string _packNote = "";                         // what went wrong last, under the list
     private string _packConfirm = "";                      // the pack whose Delete was clicked once
-    private readonly Dictionary<string, double> _packBusy = [];  // downloading: id -> how far
-    private readonly Dictionary<string, CancellationTokenSource> _packCancel = [];
 
     private void ShowCharacters()
     {
@@ -31,9 +26,7 @@ internal sealed partial class SettingsWindow
         if (_packs.IsInstalled(inUse)) Picture(CharacterSample);
         Sections(_page);
 
-        if (!_packListAsked) _ = FetchPackList();
         var installed = _packs.Installed();
-        var listed = _packList ?? _packs.LastAvailable();
 
         // The theme editor: making a theme, or changing one, in a window of its own.
         var editor = MainButton("Theme editor");
@@ -41,40 +34,22 @@ internal sealed partial class SettingsWindow
         var fromFile = GhostButton("Install from a file");
         fromFile.Margin = new Thickness(6, 0, 0, 0);
         fromFile.Click += (_, _) => InstallPackFromFile();
-        var again = IconButton("", "Fetch the list again", () =>
-        {
-            _packListAsked = false;
-            _packNote = "";
-            ShowPage(keepScroll: true);
-        });
-        again.Margin = new Thickness(6, 0, 0, 0);
-        SectionStrip("Themes", null, editor, fromFile, again);
+        SectionStrip("Themes", null, editor, fromFile);
         var rows = Rows();
-        var ids = installed.Select(p => p.Id).Concat(listed.Select(p => p.Id)).Distinct().ToList();
-        foreach (var id in ids)
+        foreach (var pack in installed) PackRow(rows, pack, inUse);
+        if (installed.Count == 0)
         {
-            var here = installed.FirstOrDefault(p => p.Id == id);
-            var there = listed.FirstOrDefault(p => p.Id == id);
-            PackRow(rows, here, there, inUse);
+            Row(rows, "No themes yet", "Install one from a .nyatch file, or make your own in the theme editor.", null, hover: false);
         }
-        if (ids.Count == 0)
-        {
-            Row(rows, _packListAsked && _packList is null && !_packListFailed ? "Fetching the list…" : "No themes yet",
-                "Install one from a .nyatch file, or fetch the list again.", null, hover: false);
-        }
-        var note = _packNote.Length > 0 ? _packNote : _packListFailed ? "The theme list could not be reached. Themes on this PC still work." : "";
-        if (note.Length > 0) Note(note);
+        if (_packNote.Length > 0) Note(_packNote);
     }
 
     /// <summary>One pack: its cover, what it is, and what can be done with it here.</summary>
-    private void PackRow(StackPanel rows, CharacterPack? here, CharacterPack? there, string inUse)
+    private void PackRow(StackPanel rows, CharacterPack pack, string inUse)
     {
-        var pack = here ?? there!;
-        var newer = here is not null && there is not null && Newer(there.Version, here.Version);
         var facts = new List<string>();
         if (pack.Author.Length > 0) facts.Add("By " + pack.Author);
-        if ((there ?? pack).Size > 0) facts.Add($"{(there ?? pack).Size / 1024.0 / 1024.0:0.0} MB");
-        facts.Add(pack.Version + (newer ? $" (version {there!.Version} is out)" : ""));
+        facts.Add(pack.Version);
         if (pack.Pictures > 0) facts.Add($"{pack.Pictures} pictures");
         var line = string.Join(" · ", facts);
         if (pack.Description.Length > 0) line = pack.Description + "\n" + line;
@@ -85,22 +60,7 @@ internal sealed partial class SettingsWindow
             if (right.Children.Count > 0) control.Margin = new Thickness(8, 0, 0, 0);
             right.Children.Add(control);
         }
-        if (_packBusy.TryGetValue(pack.Id, out var done))
-        {
-            var bar = new Border { Width = 120, Height = 4, CornerRadius = new CornerRadius(2), Background = _high, VerticalAlignment = VerticalAlignment.Center };
-            bar.Child = new Border { Width = 120 * Math.Clamp(done, 0, 1), Height = 4, CornerRadius = new CornerRadius(2), Background = _accent, HorizontalAlignment = HorizontalAlignment.Left };
-            Add(bar);
-            var stop = GhostButton("Cancel");
-            stop.Click += (_, _) => _packCancel.GetValueOrDefault(pack.Id)?.Cancel();
-            Add(stop);
-        }
-        else if (here is null)
-        {
-            var get = MainButton("Download");
-            get.Click += (_, _) => _ = DownloadPack(there!);
-            Add(get);
-        }
-        else if (_packConfirm == pack.Id)
+        if (_packConfirm == pack.Id)
         {
             Add(new TextBlock { Text = "Delete it from this PC?", FontSize = 13, Foreground = _soft, VerticalAlignment = VerticalAlignment.Center });
             var yes = GhostButton("Delete");
@@ -117,12 +77,6 @@ internal sealed partial class SettingsWindow
         }
         else
         {
-            if (newer)
-            {
-                var update = MainButton("Update");
-                update.Click += (_, _) => _ = DownloadPack(there!);
-                Add(update);
-            }
             if (pack.Id != inUse)
             {
                 var use = GhostButton("Use");
@@ -157,7 +111,7 @@ internal sealed partial class SettingsWindow
                 };
                 title.Children.Add(dot);
             }
-            if (here is not null && pack.Id == inUse) title.Children.Add(Chip("In use", _accent, _accentTint, margin: new Thickness(8, 1, 0, 0)));
+            if (pack.Id == inUse) title.Children.Add(Chip("In use", _accent, _accentTint, margin: new Thickness(8, 1, 0, 0)));
             words.Children.Insert(0, title);
         }
         var cover = new Image { Width = 48, Height = 48, Stretch = Stretch.UniformToFill };
@@ -169,69 +123,7 @@ internal sealed partial class SettingsWindow
             Clip = new RectangleGeometry(new Rect(0, 0, 48, 48), 6, 6),
         };
         grid.Children.Add(frame);
-        if (here is not null) cover.Source = LoadPicture(_packs.PreviewOf(pack.Id) ?? _packs.PictureOf(pack.Id, "idle", "happy"), 96);
-        else _ = ShowCover(cover, there!);
-    }
-
-    private async System.Threading.Tasks.Task ShowCover(Image cover, CharacterPack pack)
-    {
-        var file = await _packs.PreviewAsync(pack);
-        if (file is not null) cover.Source = LoadPicture(file, 96);
-    }
-
-    private async System.Threading.Tasks.Task FetchPackList()
-    {
-        _packListAsked = true;
-        _packListFailed = false;
-        try
-        {
-            _packList = await _packs.AvailableAsync();
-        }
-        catch (Exception error) when (error is IOException or System.Net.Http.HttpRequestException or InvalidDataException or System.Text.Json.JsonException or System.Threading.Tasks.TaskCanceledException)
-        {
-            _packListFailed = true;
-        }
-        if (_page.Id == "characters" && _search.Text.Trim().Length == 0) ShowPage(keepScroll: true);
-    }
-
-    private async System.Threading.Tasks.Task DownloadPack(CharacterPack pack)
-    {
-        if (_packBusy.ContainsKey(pack.Id)) return;
-        using var cancel = new CancellationTokenSource();
-        _packBusy[pack.Id] = 0;
-        _packCancel[pack.Id] = cancel;
-        _packNote = "";
-        void Redraw()
-        {
-            if (_page.Id == "characters" && _search.Text.Trim().Length == 0) ShowPage(keepScroll: true);
-        }
-        Redraw();
-        var last = 0.0;
-        var progress = new Progress<double>(done =>
-        {
-            _packBusy[pack.Id] = done;
-            if (done - last < 0.04 && done < 1) return;
-            last = done;
-            Redraw();
-        });
-        try
-        {
-            await _packs.DownloadAsync(pack, progress, cancel.Token);
-            _packBusy.Remove(pack.Id);
-            // The first pack is put to use at once.
-            if (!_packs.IsInstalled(_settings.Get("Characters.Pack"))) _settings.Set("Characters.Pack", pack.Id);
-            Changed();
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception error) when (error is IOException or System.Net.Http.HttpRequestException or InvalidDataException or UnauthorizedAccessException)
-        {
-            _packNote = $"{pack.Name} was not installed: {error.Message}";
-        }
-        _packBusy.Remove(pack.Id);
-        _packCancel.Remove(pack.Id);
-        Redraw();
+        cover.Source = LoadPicture(_packs.PreviewOf(pack.Id) ?? _packs.PictureOf(pack.Id, "idle", "happy"), 96);
     }
 
     private void InstallPackFromFile()
@@ -282,8 +174,6 @@ internal sealed partial class SettingsWindow
         Changed();
         ShowPage(keepScroll: true);
     }
-
-    private static bool Newer(string version, string than) => PackUpdater.IsNewer(version, than);
 
     /// <summary>The pack in use, as the time page shows it through the day.</summary>
     private FrameworkElement CharacterSample()

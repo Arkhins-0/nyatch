@@ -9,8 +9,7 @@
 //   /download/latest           api/download.js the newest installer, straight away
 //   /releases/latest.json      api/latest.js   the newest release, read by installed copies of Nyatch
 //   /releases/<tag>/<file>     api/file.js     a release's installer, checksum and signature
-//   /characters/...            api/characters.js the themes, from the nyatch-themes branch
-// build.ps1 -Release makes the GitHub release; a theme is added by a commit to the nyatch-themes branch.
+// build.ps1 -Release makes the GitHub release.
 
 import { cp, readFile, rm, writeFile } from 'node:fs/promises';
 

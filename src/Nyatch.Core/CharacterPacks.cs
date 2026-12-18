@@ -1,15 +1,11 @@
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Nyatch.Core;
 
-/// <summary>
-/// A character pack as its pack.json describes it. In the pack list (index.json) it also says how big
-/// its .nyatch file is, that file's SHA-256, and where the file and the preview picture are.
-/// </summary>
+/// <summary>A character pack as its pack.json describes it.</summary>
 public sealed record CharacterPack(
     string Id,
     string Name,
@@ -20,10 +16,6 @@ public sealed record CharacterPack(
     string MinApp = "",
     int Pictures = 0,
     string[]? Covers = null,
-    long Size = 0,
-    string Sha256 = "",
-    string File = "",
-    string Preview = "",
     string Accent = "",
     // The family name of the theme's own font (font.ttf or font.otf in the theme), or empty for none.
     string Font = "")
@@ -33,16 +25,11 @@ public sealed record CharacterPack(
     public string? AccentColour => CharacterPacks.IsColour(Accent) ? Accent.ToUpperInvariant() : null;
 }
 
-/// <summary>The pack list: every pack that can be downloaded.</summary>
-public sealed record CharacterPackIndex(int Format, CharacterPack[] Packs);
-
 /// <summary>
-/// Character packs: .nyatch files (a ZIP with pack.json, a preview picture, a licence and the pictures)
-/// and where they are installed. The list of packs to download comes from a source: a web address or a
-/// folder, laid out as index.json and a folder per pack, &lt;id&gt;/&lt;id&gt;.nyatch and &lt;id&gt;/preview.png (the
-/// nyatch-themes branch, which the site serves). A pack is only fetched when
-/// asked for, checked against the list's size and SHA-256, and unpacked into its own folder; only
-/// pictures (PNG, GIF), pack.json and the licence are taken from it.
+/// Character packs: .nyatch files (a ZIP with pack.json, a preview picture, a font if it has one and the
+/// pictures) and where they are installed. Everything is on this PC: a pack is made from a folder (the theme
+/// editor) and installed from its .nyatch file, unpacked into its own folder; only pictures (PNG, GIF),
+/// pack.json and the font are taken from it. Nothing is fetched from the internet.
 /// </summary>
 public sealed partial class CharacterPacks
 {
@@ -87,33 +74,15 @@ public sealed partial class CharacterPacks
     public static bool IsColour(string? text) => text is not null && HexColour().IsMatch(text);
 
     private readonly string _folder;
-    private readonly string _source;
-    private readonly HttpClient _web;
 
-    public CharacterPacks(string? folder = null, string? source = null, HttpClient? web = null)
+    public CharacterPacks(string? folder = null)
     {
         _folder = folder ?? DefaultFolder;
-        _source = source ?? DefaultSource;
-        _web = web ?? SharedWeb.Value;
     }
-
-    private static readonly Lazy<HttpClient> SharedWeb = new(() =>
-    {
-        var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Nyatch");
-        return client;
-    });
 
     /// <summary>Where packs are installed: a folder for each, under the user's local app data.</summary>
     public static string DefaultFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nyatch", "Characters");
-
-    /// <summary>
-    /// The pack list's home: /characters on Nyatch's site (where updates come from too). NYATCH_PACKS (a
-    /// folder or an address) replaces it, for trying packs out.
-    /// </summary>
-    public static string DefaultSource =>
-        Environment.GetEnvironmentVariable("NYATCH_PACKS") is { Length: > 0 } other ? other : $"{Updates.Site}/characters/";
 
     public string Folder => _folder;
 
@@ -132,11 +101,11 @@ public sealed partial class CharacterPacks
         foreach (var folder in Directory.GetDirectories(_folder))
         {
             var id = Path.GetFileName(folder);
-            if (id == ".cache") continue;
             if (id.StartsWith('.'))
             {
-                // Left over from an install that was cut short, once nothing has written to it for a while:
-                // an install still going on is writing into its folder, and must not lose what it wrote.
+                // Left over from an install that was cut short (or the old theme list's .cache), once nothing has
+                // written to it for a while: an install still going on is writing into its folder, and must not
+                // lose what it wrote.
                 if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(folder) > LeftoverAge) TryDelete(folder);
                 continue;
             }
@@ -274,7 +243,7 @@ public sealed partial class CharacterPacks
             }
             if (manifest is null || !IsPlainName(manifest.Id) || string.IsNullOrWhiteSpace(manifest.Name)) throw new InvalidDataException("The pack has no usable pack.json.");
             if (pictures == 0) throw new InvalidDataException("The pack has no pictures.");
-            manifest = manifest with { Pictures = pictures, Size = 0, Sha256 = "", File = "", Preview = "", Accent = manifest.AccentColour ?? "" };
+            manifest = manifest with { Pictures = pictures, Accent = manifest.AccentColour ?? "" };
             // A font it names but does not carry is no font.
             if (!FontFiles.Any(f => File.Exists(Path.Combine(incoming, f)))) manifest = manifest with { Font = "" };
             File.WriteAllText(Path.Combine(incoming, "pack.json"), JsonSerializer.Serialize(manifest, Json));
@@ -296,124 +265,18 @@ public sealed partial class CharacterPacks
         }
     }
 
-    // ---------- To download ----------
-
-    /// <summary>The packs that can be downloaded. The list is kept, so the last one can be shown without a connection.</summary>
-    public async Task<IReadOnlyList<CharacterPack>> AvailableAsync(CancellationToken cancel = default)
-    {
-        var bytes = await ReadSourceAsync("index.json", 1024 * 1024, null, cancel).ConfigureAwait(false);
-        var packs = Usable(JsonSerializer.Deserialize<CharacterPackIndex>(WithoutMark(bytes), Json));
-        try
-        {
-            Directory.CreateDirectory(CacheFolder);
-            await File.WriteAllBytesAsync(Path.Combine(CacheFolder, "index.json"), bytes, cancel).ConfigureAwait(false);
-        }
-        catch (IOException)
-        {
-            // Not kept this time; it is asked for again next time.
-        }
-        return packs;
-    }
-
-    /// <summary>The list as it was last fetched (empty if never).</summary>
-    public IReadOnlyList<CharacterPack> LastAvailable()
-    {
-        try
-        {
-            var kept = Path.Combine(CacheFolder, "index.json");
-            return File.Exists(kept) ? Usable(JsonSerializer.Deserialize<CharacterPackIndex>(WithoutMark(File.ReadAllBytes(kept)), Json)) : [];
-        }
-        catch (Exception error) when (error is IOException or JsonException)
-        {
-            return [];
-        }
-    }
-
-    /// <summary>A listed pack's cover picture, fetched once and kept. Null if it cannot be had.</summary>
-    public async Task<string?> PreviewAsync(CharacterPack pack, CancellationToken cancel = default)
-    {
-        if (pack.Preview.Length == 0) return null;
-        var ext = Path.GetExtension(pack.Preview).ToLowerInvariant();
-        if (ext is not (".png" or ".gif")) return null;
-        var kept = Path.Combine(CacheFolder, $"{pack.Id}-{pack.Version}{ext}");
-        if (File.Exists(kept)) return kept;
-        try
-        {
-            var bytes = await ReadSourceAsync(pack.Preview, MaxPicture, null, cancel).ConfigureAwait(false);
-            if (!LooksLikePicture(bytes)) return null;
-            Directory.CreateDirectory(CacheFolder);
-            await File.WriteAllBytesAsync(kept, bytes, cancel).ConfigureAwait(false);
-            return kept;
-        }
-        catch (Exception error) when (error is IOException or HttpRequestException or InvalidDataException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>Fetch a listed pack, check it against the list (size and SHA-256), and install it.</summary>
-    public async Task<CharacterPack> DownloadAsync(CharacterPack pack, IProgress<double>? progress = null, CancellationToken cancel = default)
-    {
-        if (pack.File.Length == 0 || pack.Sha256.Length == 0) throw new InvalidDataException("The pack list does not say where this pack is.");
-        var bytes = await ReadSourceAsync(pack.File, MaxPack, pack.Size > 0 ? fraction => progress?.Report(fraction) : null, cancel, pack.Size).ConfigureAwait(false);
-        if (pack.Size > 0 && bytes.Length != pack.Size) throw new InvalidDataException("The download is not the size the pack list gives.");
-        if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(pack.Sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("The download does not match the pack list.");
-        using var package = new MemoryStream(bytes);
-        var installed = Install(package);
-        if (installed.Id != pack.Id)
-        {
-            Delete(installed.Id);
-            throw new InvalidDataException("The download is a different pack.");
-        }
-        return installed;
-    }
-
-    private string CacheFolder => Path.Combine(_folder, ".cache");
-
-    private static IReadOnlyList<CharacterPack> Usable(CharacterPackIndex? index) =>
-        index?.Packs?.Where(p => p is not null && IsPlainName(p.Id) && !string.IsNullOrWhiteSpace(p.Name)).ToList() ?? [];
-
-    /// <summary>A file of the source, by its path within it (never outside it), up to a size.</summary>
-    private async Task<byte[]> ReadSourceAsync(string relative, long limit, Action<double>? progress, CancellationToken cancel, long expected = 0)
-    {
-        relative = relative.Replace('\\', '/');
-        if (relative.StartsWith('/') || relative.Contains("..", StringComparison.Ordinal) || relative.Contains(':')) throw new InvalidDataException("Not a path within the pack list's home.");
-        Stream stream;
-        if (_source.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            var response = await _web.GetAsync(_source.TrimEnd('/') + "/" + relative, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            stream = await response.Content.ReadAsStreamAsync(cancel).ConfigureAwait(false);
-        }
-        else stream = File.OpenRead(Path.Combine(_source, relative.Replace('/', Path.DirectorySeparatorChar)));
-        await using (stream)
-        {
-            using var all = new MemoryStream();
-            var buffer = new byte[81920];
-            int read;
-            while ((read = await stream.ReadAsync(buffer, cancel).ConfigureAwait(false)) > 0)
-            {
-                all.Write(buffer, 0, read);
-                if (all.Length > limit) throw new InvalidDataException("The file is bigger than a pack may be.");
-                if (expected > 0) progress?.Invoke(Math.Min(1.0, all.Length / (double)expected));
-            }
-            return all.ToArray();
-        }
-    }
-
     // ---------- Making packs ----------
 
     /// <summary>
     /// Make a pack's .nyatch file from a folder (pack.json, preview.png or .gif, its font if it has one, and the
-    /// pictures), and list it: writes &lt;id&gt;/&lt;id&gt;.nyatch and &lt;id&gt;/preview.png under
-    /// <paramref name="home"/>, and adds or replaces the pack in its index.json.
+    /// pictures), written to <paramref name="target"/>. Returns the pack as it was put in the file.
     /// </summary>
-    public static CharacterPack Make(string packFolder, string home)
+    public static CharacterPack Make(string packFolder, string target)
     {
         var manifest = ReadManifest(Path.Combine(packFolder, "pack.json")) ?? throw new InvalidDataException("The folder has no usable pack.json.");
         if (!IsPlainName(manifest.Id) || string.IsNullOrWhiteSpace(manifest.Name)) throw new InvalidDataException("pack.json needs a plain id (a-z, 0-9, -) and a name.");
         var preview = new[] { "preview.png", "preview.gif" }.Select(n => Path.Combine(packFolder, n)).FirstOrDefault(File.Exists)
-            ?? throw new InvalidDataException("The folder needs a preview.png (or preview.gif): the cover shown before downloading.");
+            ?? throw new InvalidDataException("The folder needs a preview.png (or preview.gif): the theme's cover.");
         var pictures = Directory.GetFiles(packFolder)
             .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".png" or ".gif")
             .Where(f => IsPlainName(Path.GetFileNameWithoutExtension(f)) && Path.GetFileNameWithoutExtension(f) != "preview")
@@ -429,44 +292,37 @@ public sealed partial class CharacterPacks
         {
             Pictures = pictures.Count,
             Covers = Places.Where(place => names.Any(n => n == place || n!.StartsWith(place + "-", StringComparison.Ordinal))).ToArray(),
-            Size = 0, Sha256 = "", File = "", Preview = "",
             Accent = manifest.AccentColour ?? "",
         };
 
-        Directory.CreateDirectory(Path.Combine(home, manifest.Id));
-        var package = Path.Combine(home, manifest.Id, manifest.Id + Extension);
-        if (File.Exists(package)) File.Delete(package);
-        using (var zip = ZipFile.Open(package, ZipArchiveMode.Create))
+        // Made beside the target first, so a pack that turns out too big leaves the old file alone.
+        var folder = Path.GetDirectoryName(Path.GetFullPath(target))!;
+        Directory.CreateDirectory(folder);
+        var making = Path.Combine(folder, "." + Guid.NewGuid().ToString("N") + Extension);
+        try
         {
-            var entry = zip.CreateEntry("pack.json", CompressionLevel.Optimal);
-            using (var writer = new StreamWriter(entry.Open())) writer.Write(JsonSerializer.Serialize(manifest, Json));
-            zip.CreateEntryFromFile(preview, Path.GetFileName(preview).ToLowerInvariant(), CompressionLevel.NoCompression);
-            // The theme's own font, if it has one (and names it).
-            if (manifest.Font.Length > 0 && FontFiles.Select(f => Path.Combine(packFolder, f)).FirstOrDefault(File.Exists) is { } font)
+            using (var zip = ZipFile.Open(making, ZipArchiveMode.Create))
             {
-                if (new FileInfo(font).Length > MaxFont) throw new InvalidDataException($"{Path.GetFileName(font)} is over {MaxFont / 1024 / 1024} MB.");
-                zip.CreateEntryFromFile(font, Path.GetFileName(font).ToLowerInvariant(), CompressionLevel.Optimal);
+                var entry = zip.CreateEntry("pack.json", CompressionLevel.Optimal);
+                using (var writer = new StreamWriter(entry.Open())) writer.Write(JsonSerializer.Serialize(manifest, Json));
+                zip.CreateEntryFromFile(preview, Path.GetFileName(preview).ToLowerInvariant(), CompressionLevel.NoCompression);
+                // The theme's own font, if it has one (and names it).
+                if (manifest.Font.Length > 0 && FontFiles.Select(f => Path.Combine(packFolder, f)).FirstOrDefault(File.Exists) is { } font)
+                {
+                    if (new FileInfo(font).Length > MaxFont) throw new InvalidDataException($"{Path.GetFileName(font)} is over {MaxFont / 1024 / 1024} MB.");
+                    zip.CreateEntryFromFile(font, Path.GetFileName(font).ToLowerInvariant(), CompressionLevel.Optimal);
+                }
+                // Pictures are compressed already.
+                foreach (var picture in pictures) zip.CreateEntryFromFile(picture, "pictures/" + Path.GetFileName(picture).ToLowerInvariant(), CompressionLevel.NoCompression);
             }
-            // Pictures are compressed already.
-            foreach (var picture in pictures) zip.CreateEntryFromFile(picture, "pictures/" + Path.GetFileName(picture).ToLowerInvariant(), CompressionLevel.NoCompression);
+            if (new FileInfo(making).Length > MaxPack) throw new InvalidDataException($"The pack is over {MaxPack / 1024 / 1024} MB.");
+            File.Move(making, target, overwrite: true);
         }
-        if (new FileInfo(package).Length > MaxPack) throw new InvalidDataException($"The pack is over {MaxPack / 1024 / 1024} MB.");
-        var previewName = $"{manifest.Id}/preview{Path.GetExtension(preview).ToLowerInvariant()}";
-        File.Copy(preview, Path.Combine(home, previewName.Replace('/', Path.DirectorySeparatorChar)), overwrite: true);
-
-        var listed = manifest with
+        finally
         {
-            Size = new FileInfo(package).Length,
-            Sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(package))).ToLowerInvariant(),
-            File = $"{manifest.Id}/{manifest.Id}{Extension}",
-            Preview = previewName,
-        };
-        var indexFile = Path.Combine(home, "index.json");
-        var packs = File.Exists(indexFile) ? (JsonSerializer.Deserialize<CharacterPackIndex>(WithoutMark(File.ReadAllBytes(indexFile)), Json)?.Packs ?? []).ToList() : [];
-        packs.RemoveAll(p => p.Id == listed.Id);
-        packs.Add(listed);
-        File.WriteAllText(indexFile, JsonSerializer.Serialize(new CharacterPackIndex(1, packs.OrderBy(p => p.Id, StringComparer.Ordinal).ToArray()), Json));
-        return listed;
+            if (File.Exists(making)) File.Delete(making);
+        }
+        return manifest;
     }
 
     // ---------- Small pieces ----------

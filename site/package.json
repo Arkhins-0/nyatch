@@ -2,7 +2,7 @@
   "name": "nyatch-site",
   "private": true,
   "type": "module",
-  "description": "nyatch.arkhins.com: Nyatch's home page, its downloads and its character packs.",
+  "description": "nyatch.arkhins.com: Nyatch's home page and its downloads.",
   "scripts": {
     "build": "node build.mjs"
   },

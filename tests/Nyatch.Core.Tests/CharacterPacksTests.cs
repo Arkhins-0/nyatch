@@ -29,8 +29,8 @@ public sealed class CharacterPacksTests : IDisposable
         return folder;
     }
 
-    private string Home => Path.Combine(_root, "home");
-    private CharacterPacks Packs => new(Path.Combine(_root, "installed"), Home);
+    private string Made => Path.Combine(_root, "made", "neko.nyatch");
+    private CharacterPacks Packs => new(Path.Combine(_root, "installed"));
 
     [Fact]
     public void ListingThePacksLeavesAnInstallGoingOnAlone()
@@ -48,30 +48,25 @@ public sealed class CharacterPacksTests : IDisposable
     }
 
     [Fact]
-    public async Task APackIsMadeListedDownloadedAndDeleted()
+    public void APackIsMadeInstalledAndDeleted()
     {
-        var listed = CharacterPacks.Make(PackFolder(), Home);
-        Assert.Equal(3, listed.Pictures);
-        Assert.Equal(["time", "weather"], listed.Covers);
-        Assert.True(File.Exists(Path.Combine(Home, "neko", "neko.nyatch")));
-        Assert.True(File.Exists(Path.Combine(Home, "neko", "preview.png")));
+        var made = CharacterPacks.Make(PackFolder(), Made);
+        Assert.Equal(3, made.Pictures);
+        Assert.Equal(["time", "weather"], made.Covers!);
+        Assert.True(File.Exists(Made));
+        // Only the file: no leftovers beside it.
+        Assert.Equal(["neko.nyatch"], Directory.GetFiles(Path.GetDirectoryName(Made)!).Select(Path.GetFileName));
 
         var packs = Packs;
-        var available = await packs.AvailableAsync();
-        var pack = Assert.Single(available);
-        Assert.Equal("1.2", pack.Version);
-        Assert.NotNull(await packs.PreviewAsync(pack));
         Assert.Empty(packs.Installed());
-
-        await packs.DownloadAsync(pack);
+        packs.InstallFile(Made);
         var installed = Assert.Single(packs.Installed());
         Assert.Equal("Neko", installed.Name);
+        Assert.Equal("1.2", installed.Version);
         Assert.EndsWith("idle.gif", packs.PictureOf("neko", "time-day", "idle"));
         Assert.NotNull(packs.PreviewOf("neko"));
         Assert.False(File.Exists(Path.Combine(packs.Folder, "neko", "README.md")));
         Assert.NotEqual("", packs.Stamp("neko"));
-        // The list is kept for when there is no connection.
-        Assert.Single(packs.LastAvailable());
 
         packs.Delete("neko");
         Assert.Empty(packs.Installed());
@@ -85,23 +80,15 @@ public sealed class CharacterPacksTests : IDisposable
         // Saved with a byte-order mark, as PowerShell 5 and some editors do.
         File.WriteAllText(Path.Combine(folder, "pack.json"), """{ "id": "neko", "name": "Neko", "accent": "#39c5bb" }""", new System.Text.UTF8Encoding(true));
         var packs = Packs;
-        packs.InstallFile(Path.Combine(Home, CharacterPacks.Make(folder, Home).File));
+        CharacterPacks.Make(folder, Made);
+        packs.InstallFile(Made);
         Assert.Equal("#39C5BB", packs.InstalledPack("neko")!.AccentColour);
 
         File.WriteAllText(Path.Combine(folder, "pack.json"), """{ "id": "neko", "name": "Neko", "version": "2.0", "accent": "red; x" }""");
-        packs.InstallFile(Path.Combine(Home, CharacterPacks.Make(folder, Home).File));
+        CharacterPacks.Make(folder, Made);
+        packs.InstallFile(Made);
         Assert.Null(packs.InstalledPack("neko")!.AccentColour);
         Assert.Null(packs.InstalledPack("nobody"));
-    }
-
-    [Fact]
-    public async Task ADownloadThatDoesNotMatchTheListIsRefused()
-    {
-        var listed = CharacterPacks.Make(PackFolder(), Home);
-        var packs = Packs;
-        await Assert.ThrowsAsync<InvalidDataException>(() => packs.DownloadAsync(listed with { Sha256 = new string('0', 64) }));
-        await Assert.ThrowsAsync<InvalidDataException>(() => packs.DownloadAsync(listed with { File = "../outside.nyatch" }));
-        Assert.Empty(packs.Installed());
     }
 
     [Fact]
@@ -135,7 +122,8 @@ public sealed class CharacterPacksTests : IDisposable
     public void ABrokenFileChangesNothing()
     {
         var packs = Packs;
-        packs.InstallFile(Path.Combine(CharacterPacks.Make(PackFolder(), Home) is { } made ? Home : "", "neko", "neko.nyatch"));
+        CharacterPacks.Make(PackFolder(), Made);
+        packs.InstallFile(Made);
         var before = packs.Stamp("neko");
 
         // A picture that is not a picture, under the same id.

@@ -110,7 +110,6 @@ internal sealed class NyatchApp : Application
     private SettingsWindow? _window;
     private Updater? _updater;
     private ExplorerSizes? _explorer;
-    private PackUpdater? _packUpdater;
 
     public NyatchApp()
     {
@@ -202,15 +201,6 @@ internal sealed class NyatchApp : Application
         // Updates from the cloud: checked a little after start, then every few hours.
         _updater = new Updater(_settings, (title, text) => _tray?.ShowBalloonTip(5000, title, text, Forms.ToolTipIcon.None), Shutdown);
         _updater.Start();
-
-        // Character packs on this PC: newer versions installed by themselves, when switched on.
-        _packUpdater = new PackUpdater(_settings, () =>
-        {
-            _apply.Stop();
-            _apply.Start();
-            _window?.RefreshPage("characters");
-        });
-        _packUpdater.Start();
 
         // File Explorer folder sizes, when switched on.
         _explorer = new ExplorerSizes(_settings);

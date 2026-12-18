@@ -705,9 +705,6 @@
   - UseFont: true
     $name: Use the theme's font
     $description: 'The notches write in the theme''s font while it is in use, if it has one.'
-  - AutoUpdate: true
-    $name: Keep themes up to date
-    $description: 'Newer versions of the themes on this PC are installed by themselves.'
   $name: Theme
 - Updates:
   - AutoCheck: true

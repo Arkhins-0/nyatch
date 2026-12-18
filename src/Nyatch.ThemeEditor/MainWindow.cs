@@ -18,7 +18,7 @@ namespace Nyatch.ThemeEditor;
 /// Nyatch Packer: make a character pack. The pack's details and cover on the left, every picture slot in
 /// the middle (what it shows now, and where), and the chosen slot on the right: its picture as Nyatch
 /// draws it, in its place, playing. Pictures are added with a button or by dropping them. "Try in
-/// Nyatch" installs the pack and puts it to use; "Make .nyatch file" makes the file to share.
+/// Nyatch" installs the pack and puts it to use; "Export" makes the .nyatch file to share.
 /// </summary>
 internal sealed partial class MainWindow : Window
 {
@@ -82,7 +82,6 @@ internal sealed partial class MainWindow : Window
         tryIt.Style = (Style)FindResource("AccentButtonStyle");
         commands.Children.Add(tryIt);
         commands.Children.Add(Command("", "Export", MakeFile));
-        commands.Children.Add(Command("", "Add to theme list", MakeIntoList));
         DockPanel.SetDock(commands, Dock.Left);
         bar.Children.Add(commands);
         _where.VerticalAlignment = VerticalAlignment.Center;
@@ -358,7 +357,7 @@ internal sealed partial class MainWindow : Window
         var checks = new StackPanel();
         var found = pack.Check();
         var problems = found.Count(f => f.Problem);
-        checks.Children.Add(Heading(problems > 0 ? $"{problems} to fix" : "Ready to publish", 16));
+        checks.Children.Add(Heading(problems > 0 ? $"{problems} to fix" : "Ready to export", 16));
         var copiesNow = pack.Copies();
         int own = 0, copied = 0, borrowed = 0;
         foreach (var s in CharacterSlots.All)
@@ -935,24 +934,8 @@ internal sealed partial class MainWindow : Window
         if (pick.ShowDialog(this) != true) return;
         try
         {
-            var made = _pack.MakeFile(pick.FileName);
+            _pack.MakeFile(pick.FileName);
             Say($"Saved {System.IO.Path.GetFileName(pick.FileName)} ({new FileInfo(pick.FileName).Length / 1024.0 / 1024.0:0.0} MB).");
-        }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
-        {
-            Say($"Failed: {error.Message}");
-        }
-    }
-
-    private void MakeIntoList()
-    {
-        if (!Ready()) return;
-        var pick = new OpenFolderDialog { Title = "Choose the theme list folder (the nyatch-themes branch, checked out)" };
-        if (pick.ShowDialog(this) != true) return;
-        try
-        {
-            var made = _pack!.MakeInto(pick.FolderName);
-            Say($"Added {made.Name} {made.Version} to the theme list.");
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {

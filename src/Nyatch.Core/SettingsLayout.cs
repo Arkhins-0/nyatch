@@ -121,7 +121,7 @@ public static class SettingsLayout
         ]),
         new("characters", Look, "Theme", "Theme", "A theme for the notches: a picture for each moment on the open pages, a colour and a font.",
         [
-            new("Theme", ["Characters.Enabled", "Characters.UseAccent", "Characters.UseFont", "Characters.AutoUpdate"]),
+            new("Theme", ["Characters.Enabled", "Characters.UseAccent", "Characters.UseFont"]),
         ], Special: ["Characters.Pack"]),
 
         new("top-layout", Notches, "Top notch", "Top notch", "Where the top notch sits, how big it is and when it shows.",
