@@ -11,7 +11,7 @@ folder. Themes are not served here: they are .nyatch files, made in the theme ed
 | Framework Preset | Other |
 | Build and output | from `vercel.json` (`node build.mjs`, output `dist`, functions in `api/`) |
 | Domain | `nyatch.arkhins.com` |
-| Environment variables | `GITHUB_TOKEN` (optional, read-only: raises GitHub's limit), `NYATCH_REPO` |
+| Environment variables | `GITHUB_TOKEN` (optional, read-only: raises GitHub's limit) |
 
 ## Where the releases live
 

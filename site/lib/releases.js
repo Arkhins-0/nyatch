@@ -8,7 +8,7 @@
 
 export const SITE = 'https://nyatch.arkhins.com';
 
-const REPO = () => process.env.NYATCH_REPO || 'Arkhins-0/nyatch';
+const REPO = 'Arkhins-0/nyatch';
 const KEEP_MS = 60 * 1000;
 let kept = null;
 
@@ -16,7 +16,7 @@ let kept = null;
 export async function releases() {
   if (kept && Date.now() - kept.at < KEEP_MS) return kept.rows;
   const token = process.env.GITHUB_TOKEN;
-  const response = await fetch(`https://api.github.com/repos/${REPO()}/releases?per_page=30`, {
+  const response = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=30`, {
     headers: {
       Accept: 'application/vnd.github+json',
       'User-Agent': 'nyatch-site',
