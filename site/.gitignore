@@ -2,7 +2,7 @@ dist/
 node_modules/
 .vercel/
 
-# Settings with real values: never in git (.env.example lists the names).
+# Local settings files: never in git.
 .env
 .env.local
 .env.*.local

@@ -1,5 +1,5 @@
 // Runs the site on this PC as Vercel runs it: the pages in dist/ (run build.mjs first), the routes in
-// vercel.json, and the functions in api/, with the keys from .env.local.
+// vercel.json, and the functions in api/.
 //
 //   node build.mjs && node tools/dev.mjs        then open http://localhost:3000
 
@@ -9,14 +9,6 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const site = fileURLToPath(new URL('..', import.meta.url));
-for (const name of ['.env.local', '.env']) {
-  const path = join(site, name);
-  if (!existsSync(path)) continue;
-  for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
-    const match = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
-    if (match && !process.env[match[1]] && match[2]) process.env[match[1]] = match[2].replace(/^(['"])(.*)\1$/, '$2');
-  }
-}
 
 const config = JSON.parse(readFileSync(join(site, 'vercel.json'), 'utf8'));
 const dist = join(site, 'dist');

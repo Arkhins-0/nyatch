@@ -2,9 +2,8 @@
 // release shows without rebuilding the site (as CTR's site does). The files stay on GitHub: a download is
 // sent on to GitHub's own link.
 //
-// The repository is public, so no token is needed; GITHUB_TOKEN (read-only), when set, raises GitHub's limit
-// of 60 calls an hour per address to 5,000. Each copy of a function keeps the list for a minute, and Vercel's
-// cache keeps the pages for a minute, so GitHub is asked rarely.
+// The repository is public, so no token is needed. GitHub allows 60 calls an hour without one; each copy of a
+// function keeps the list for a minute, and Vercel's cache keeps the pages for a minute, so that is plenty.
 
 export const SITE = 'https://nyatch.arkhins.com';
 
@@ -15,13 +14,11 @@ let kept = null;
 /** The full releases with files, newest first, in the site's own shape: tag, name, notes, date, files. */
 export async function releases() {
   if (kept && Date.now() - kept.at < KEEP_MS) return kept.rows;
-  const token = process.env.GITHUB_TOKEN;
   const response = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=30`, {
     headers: {
       Accept: 'application/vnd.github+json',
       'User-Agent': 'nyatch-site',
       'X-GitHub-Api-Version': '2022-11-28',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
   });
   if (!response.ok) {
